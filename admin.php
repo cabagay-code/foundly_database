@@ -164,8 +164,6 @@ table tr:last-child td{border-bottom:none;}
 </div>
 
 <div class="container">
-    <a href="admin.php" class="back-link">← Back to Dashboard</a>
-
     <?php if ($editing && $listing): ?>
     <!-- Edit Form -->
     <div class="section">

@@ -4,9 +4,13 @@ ini_set('display_errors', 1);
 session_start();
 require_once "db.php";
 
-// Kung naka-login na, diretso sa index
+// Kung naka-login na, i-redirect nang tama
 if (isset($_SESSION['user_id'])) {
-    header("Location: index.php");
+    if (($_SESSION['role'] ?? 'user') === 'admin') {
+        header("Location: admin.php");
+    } else {
+        header("Location: index.php");
+    }
     exit;
 }
 
@@ -15,19 +19,29 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     $username = trim($_POST['username'] ?? '');
     $password = trim($_POST['password'] ?? '');
 
-    $stmt = $pdo->prepare("SELECT * FROM users WHERE username = ? OR email = ?");
-    $stmt->execute([$username, $username]);
-    $user = $stmt->fetch(PDO::FETCH_ASSOC);
-
-    if ($user && password_verify($password, $user['password'])) {
-        $_SESSION['user_id'] = $user['id'];
-        $_SESSION['fullname'] = $user['fullname'] ?? $user['name'] ?? '';
-        $_SESSION['name'] = $user['fullname'] ?? $user['name'] ?? '';
-        $_SESSION['role'] = $user['role'] ?? 'user';
-        header("Location: index.php");
-        exit;
+    if (empty($username) || empty($password)) {
+        $error = "❌ Please enter your username and password";
     } else {
-        $error = "❌ Incorrect username or password";
+        $stmt = $pdo->prepare("SELECT * FROM users WHERE username = ? OR email = ?");
+        $stmt->execute([$username, $username]);
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if ($user && password_verify($password, $user['password'])) {
+            $_SESSION['user_id'] = $user['id'];
+            $_SESSION['fullname'] = $user['fullname'] ?? '';
+            $_SESSION['name'] = $user['fullname'] ?? '';
+            $_SESSION['role'] = $user['role'] ?? 'user';
+
+            // ✅ Admin → Admin Panel | User → Homepage
+            if ($_SESSION['role'] === 'admin') {
+                header("Location: admin.php");
+            } else {
+                header("Location: index.php");
+            }
+            exit;
+        } else {
+            $error = "❌ Incorrect username or password";
+        }
     }
 }
 ?>

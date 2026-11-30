@@ -99,7 +99,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             $user_id
         ]);
 
-        header("Location: index.php?success=✅ Matagumpay na naisave!#report");
+        header("Location: index.php?success=✅ Your item has been reported successfully!#report");
         exit;
 
     } catch (PDOException $e) {

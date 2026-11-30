@@ -2,8 +2,8 @@
 error_reporting(E_ALL);
 ini_set('display_errors', 1);
 
-$host = 'localhost';
-$dbname = 'foundly_db';   // ← CHANGE THIS to your EXACT database name from phpMyAdmin
+$host = 'db';
+$dbname = 'foundly_db';
 $username = 'root';
 $password = '';
 

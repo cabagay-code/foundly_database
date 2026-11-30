@@ -24,6 +24,7 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: ""
       MYSQL_DATABASE: foundly_db
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
     volumes:
       - mysql-data:/var/lib/mysql
 
@@ -34,6 +35,8 @@ services:
       - "8081:80"
     environment:
       PMA_HOST: db
+      PMA_PORT: 3306
+      MYSQL_ROOT_PASSWORD: ""
     depends_on:
       - db
 

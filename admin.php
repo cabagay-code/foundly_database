@@ -1,192 +1,176 @@
 <?php
+error_reporting(E_ALL);
+ini_set('display_errors', 1);
 session_start();
-require 'db.php';
+require_once "db.php";
 
-// Check kung naka-login at ADMIN
-if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'admin') {
-    header("Location: index.php");
+// Check if user is logged in
+if (!isset($_SESSION['user_id'])) {
+    header("Location: login.php");
     exit;
 }
 
-// Kunin ang lahat ng listings
-$stmt = $pdo->query("SELECT l.*, u.username FROM listings l LEFT JOIN users u ON l.user_id = u.id ORDER BY l.created_at DESC");
-$listings = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-// Delete handler
-if (isset($_GET['delete'])) {
-    $id = (int)$_GET['delete'];
-    $stmt = $pdo->prepare("DELETE FROM listings WHERE id = ?");
-    $stmt->execute([$id]);
-    header("Location: admin.php?success=Item deleted successfully");
-    exit;
+// Check if user is ADMIN
+if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+    die("❌ Access Denied: Only administrators can access this page.");
 }
 
-// Edit handler — Load data
-$editItem = null;
-if (isset($_GET['edit'])) {
-    $id = (int)$_GET['edit'];
-    $stmt = $pdo->prepare("SELECT * FROM listings WHERE id = ?");
-    $stmt->execute([$id]);
-    $editItem = $stmt->fetch(PDO::FETCH_ASSOC);
-}
+// Get logged-in user's name safely
+$displayName = $_SESSION['fullname'] ?? $_SESSION['username'] ?? 'Admin';
 
-// Update handler
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_item'])) {
-    $id = (int)$_POST['id'];
-    $title = trim($_POST['title']);
-    $type = $_POST['type'];
-    $location = trim($_POST['location']);
-    $status = $_POST['status'];
-    $description = trim($_POST['description'] ?? '');
+// Get total stats
+$totalUsers = $pdo->query("SELECT COUNT(*) FROM users")->fetchColumn();
+$totalListings = $pdo->query("SELECT COUNT(*) FROM listings")->fetchColumn();
+$activeListings = $pdo->query("SELECT COUNT(*) FROM listings WHERE status = 'Active'")->fetchColumn();
+$closedListings = $pdo->query("SELECT COUNT(*) FROM listings WHERE status = 'Reunited'")->fetchColumn();
 
-    $stmt = $pdo->prepare("UPDATE listings SET title=?, type=?, location=?, status=?, description=? WHERE id=?");
-    $stmt->execute([$title, $type, $location, $status, $description, $id]);
-    header("Location: admin.php?success=Item updated successfully");
-    exit;
-}
+// Get all users
+$users = $pdo->query("SELECT * FROM users ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+
+// Get all listings
+$listings = $pdo->query("SELECT * FROM listings ORDER BY created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Admin Panel — Foundly</title>
+<title>Admin Panel - Foundly</title>
 <style>
-*{margin:0;padding:0;box-sizing:border-box;font-family:"Segoe UI",Arial,sans-serif;}
+*{margin:0;padding:0;box-sizing:border-box;}
 :root{
-    --bg: #0c0a16; --panel: #171326; --border: #332747;
-    --purple: #8b5cf6; --plight: #c4b5fd; --text: #f5f3ff;
-    --muted: #a69ab9; --red: #fb7185; --green: #22c55e; --btn: #6366f1;
+    --bg:#0c0a16; --panel:#171326; --border:#332747;
+    --purple:#8b5cf6; --plight:#c4b5fd; --text:#f5f3ff;
+    --muted:#a69ab9; --red:#fb7185; --green:#22c55e; --yellow:#fbbf24;
 }
-body{background:var(--bg);color:var(--text);min-height:100vh;padding:30px;}
-.container{max-width:1200px;margin:0 auto;}
-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:35px;padding-bottom:20px;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:15px;}
-h1{font-size:28px;color:var(--plight);}
-nav a{color:var(--plight);text-decoration:none;margin-left:20px;}
-nav a:hover{text-decoration:underline;}
-.success{background:rgba(34,197,94,.1);color:var(--green);padding:12px 16px;border-radius:8px;margin-bottom:25px;}
-table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--border);border-radius:12px;overflow:hidden;}
-th,td{padding:14px 16px;text-align:left;border-bottom:1px solid var(--border);font-size:14px;}
-th{background:rgba(139,92,246,.1);color:var(--plight);font-weight:600;}
-tr:hover{background:rgba(255,255,255,.02);}
-.delete-btn{background:var(--red);color:white;border:none;padding:6px 12px;border-radius:6px;cursor:pointer;font-size:13px;text-decoration:none;display:inline-block;margin-right:5px;}
-.delete-btn:hover{background:#e05268;}
-.edit-btn{background:var(--btn);color:white;border:none;padding:6px 12px;border-radius:6px;cursor:pointer;font-size:13px;text-decoration:none;display:inline-block;margin-right:5px;}
-.edit-btn:hover{background:#4f46e5;}
-.status-badge{display:inline-block;padding:3px 10px;border-radius:12px;font-size:12px;font-weight:500;}
-.status-active{background:rgba(34,197,94,.15);color:var(--green);}
-.status-reunited{background:rgba(139,92,246,.15);color:var(--plight);}
-.empty{text-align:center;padding:60px 20px;color:var(--muted);}
-
-/* Edit Form Styles */
-.modal{display:block;position:fixed;z-index:1000;left:0;top:0;width:100%;height:100%;overflow:auto;background:rgba(0,0,0,0.7);padding-top:60px;}
-.modal-content{background:var(--panel);margin:auto;padding:30px;border:1px solid var(--border);border-radius:12px;max-width:500px;}
-.modal h2{color:var(--plight);margin-bottom:20px;font-size:20px;}
-.modal label{display:block;margin:15px 0 5px;font-size:14px;color:var(--text);}
-.modal input, .modal select, .modal textarea{width:100%;padding:10px 14px;background:#0f0d19;border:1px solid var(--border);color:white;border-radius:8px;outline:none;font-size:14px;}
-.modal input:focus, .modal select:focus, .modal textarea:focus{border-color:var(--purple);}
-.modal textarea{min-height:100px;resize:vertical;}
-.form-buttons{margin-top:20px;display:flex;gap:10px;justify-content:flex-end;}
-.save-btn{background:var(--green);color:white;border:none;padding:10px 20px;border-radius:8px;cursor:pointer;font-size:14px;}
-.cancel-btn{background:var(--muted);color:white;border:none;padding:10px 20px;border-radius:8px;cursor:pointer;font-size:14px;text-decoration:none;}
-.save-btn:hover{background:#16a34a;}
-.cancel-btn:hover{background:#78716c;}
+body{font-family:"Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;}
+.header{background:var(--panel);border-bottom:1px solid var(--border);padding:15px 30px;display:flex;justify-content:space-between;align-items:center;}
+.header h1{font-size:22px;color:var(--plight);}
+.nav-links a{color:var(--plight);text-decoration:none;margin-left:20px;}
+.nav-links a:hover{text-decoration:underline;}
+.container{max-width:1200px;margin:30px auto;padding:0 20px;}
+.welcome{margin-bottom:30px;}
+.welcome h2{font-size:24px;margin-bottom:5px;}
+.welcome p{color:var(--muted);}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:20px;margin-bottom:40px;}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:25px;}
+.card h3{font-size:14px;color:var(--muted);margin-bottom:10px;}
+.card .num{font-size:32px;font-weight:bold;}
+.card.total{border-left:4px solid var(--purple);}
+.card.active{border-left:4px solid var(--yellow);}
+.card.closed{border-left:4px solid var(--green);}
+.card.users{border-left:4px solid var(--plight);}
+.section{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:25px;margin-bottom:30px;}
+.section h3{font-size:18px;margin-bottom:20px;color:var(--plight);}
+table{width:100%;border-collapse:collapse;}
+table th,table td{padding:12px;text-align:left;border-bottom:1px solid var(--border);font-size:14px;}
+table th{color:var(--muted);font-weight:600;}
+.badge{padding:4px 10px;border-radius:20px;font-size:12px;font-weight:500;}
+.badge.admin{background:rgba(139,92,246,.2);color:var(--plight);}
+.badge.user{background:rgba(34,197,94,.2);color:var(--green);}
+.badge.Active{background:rgba(251,191,36,.2);color:var(--yellow);}
+.badge.Reunited{background:rgba(34,197,94,.2);color:var(--green);}
+.back-link{display:inline-block;margin-bottom:20px;color:var(--plight);text-decoration:none;}
+.back-link:hover{text-decoration:underline;}
+.action-btn{padding:6px 12px;border-radius:6px;text-decoration:none;font-size:13px;margin-right:5px;}
+.edit-btn{background:var(--purple);color:white;}
+.delete-btn{background:var(--red);color:white;}
 </style>
 </head>
 <body>
-<div class="container">
-    <header>
-        <h1>⚙️ Admin Panel</h1>
-        <nav>
-            <a href="index.php">← Back to Site</a>
-            <span style="color:var(--muted);margin:0 10px;">|</span>
-            <span>👤 <?= htmlspecialchars($_SESSION['username']) ?> (Admin)</span>
-            <a href="logout.php" style="margin-left:20px;">🚪 Logout</a>
-        </nav>
-    </header>
 
-    <?php if(isset($_GET['success'])): ?>
-        <div class="success">✅ <?= htmlspecialchars($_GET['success']) ?></div>
-    <?php endif; ?>
-
-    <h2 style="margin-bottom:20px;">📋 All Listings</h2>
-
-    <?php if(empty($listings)): ?>
-        <div class="empty">No listings yet.</div>
-    <?php else: ?>
-        <table>
-            <thead>
-                <tr>
-                    <th>Title</th>
-                    <th>Type</th>
-                    <th>Location</th>
-                    <th>Posted By</th>
-                    <th>Status</th>
-                    <th>Date</th>
-                    <th>Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-                <?php foreach($listings as $item): ?>
-                <tr>
-                    <td><strong><?= htmlspecialchars($item['title']) ?></strong></td>
-                    <td><?= $item['type'] === 'Lost' ? '🔍 Lost' : '📦 Found' ?></td>
-                    <td><?= htmlspecialchars($item['location']) ?></td>
-                    <td><?= htmlspecialchars($item['username'] ?? 'Unknown') ?></td>
-                    <td>
-                        <span class="status-badge <?= $item['status'] === 'Active' ? 'status-active' : 'status-reunited' ?>">
-                            <?= htmlspecialchars($item['status']) ?>
-                        </span>
-                    </td>
-                    <td><?= date('M j, Y', strtotime($item['created_at'])) ?></td>
-                    <td>
-                        <a href="admin.php?edit=<?= $item['id'] ?>" class="edit-btn">✏️ Edit</a>
-                        <a href="admin.php?delete=<?= $item['id'] ?>" class="delete-btn" onclick="return confirm('Delete this item?')">🗑️ Delete</a>
-                    </td>
-                </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
-    <?php endif; ?>
-</div>
-
-<?php if ($editItem): ?>
-<!-- Edit Form Modal -->
-<div class="modal">
-    <div class="modal-content">
-        <h2>✏️ Edit Listing</h2>
-        <form method="POST" action="admin.php">
-            <input type="hidden" name="id" value="<?= $editItem['id'] ?>">
-            
-            <label>Title *</label>
-            <input type="text" name="title" value="<?= htmlspecialchars($editItem['title']) ?>" required>
-            
-            <label>Type *</label>
-            <select name="type" required>
-                <option value="Lost" <?= $editItem['type'] === 'Lost' ? 'selected' : '' ?>>🔍 Lost</option>
-                <option value="Found" <?= $editItem['type'] === 'Found' ? 'selected' : '' ?>>📦 Found</option>
-            </select>
-            
-            <label>Location *</label>
-            <input type="text" name="location" value="<?= htmlspecialchars($editItem['location']) ?>" required>
-            
-            <label>Status *</label>
-            <select name="status" required>
-                <option value="Active" <?= $editItem['status'] === 'Active' ? 'selected' : '' ?>>Active</option>
-                <option value="Reunited" <?= $editItem['status'] === 'Reunited' ? 'selected' : '' ?>>Reunited</option>
-            </select>
-            
-            <label>Description</label>
-            <textarea name="description"><?= htmlspecialchars($editItem['description'] ?? '') ?></textarea>
-            
-            <div class="form-buttons">
-                <a href="admin.php" class="cancel-btn">Cancel</a>
-                <button type="submit" name="update_item" class="save-btn">💾 Save Changes</button>
-            </div>
-        </form>
+<div class="header">
+    <h1>🔐 Foundly Admin Panel</h1>
+    <div class="nav-links">
+        <span>Welcome, <?= htmlspecialchars($displayName) ?></span>
+        <a href="index.php">← Back to Site</a>
+        <a href="logout.php">Logout</a>
     </div>
 </div>
-<?php endif; ?>
+
+<div class="container">
+    <a href="index.php" class="back-link">← Back to Main Site</a>
+    
+    <div class="welcome">
+        <h2>Welcome to Admin Dashboard 👋</h2>
+        <p>Manage all listings and users from here</p>
+    </div>
+
+    <!-- Stats Cards -->
+    <div class="cards">
+        <div class="card total">
+            <h3>Total Listings</h3>
+            <div class="num"><?= $totalListings ?></div>
+        </div>
+        <div class="card active">
+            <h3>Active</h3>
+            <div class="num"><?= $activeListings ?></div>
+        </div>
+        <div class="card closed">
+            <h3>Reunited</h3>
+            <div class="num"><?= $closedListings ?></div>
+        </div>
+        <div class="card users">
+            <h3>Total Users</h3>
+            <div class="num"><?= $totalUsers ?></div>
+        </div>
+    </div>
+
+    <!-- Users Section -->
+    <div class="section">
+        <h3>👥 All Users</h3>
+        <table>
+            <tr>
+                <th>ID</th>
+                <th>Full Name</th>
+                <th>Username</th>
+                <th>Email</th>
+                <th>Role</th>
+            </tr>
+            <?php foreach ($users as $u): ?>
+            <tr>
+                <td><?= $u['id'] ?></td>
+                <td><?= htmlspecialchars($u['fullname']) ?></td>
+                <td><?= htmlspecialchars($u['username']) ?></td>
+                <td><?= htmlspecialchars($u['email']) ?></td>
+                <td><span class="badge <?= $u['role'] ?>"><?= ucfirst($u['role']) ?></span></td>
+            </tr>
+            <?php endforeach; ?>
+        </table>
+    </div>
+
+    <!-- Listings Section -->
+    <div class="section">
+        <h3>📋 All Listings</h3>
+        <table>
+            <tr>
+                <th>ID</th>
+                <th>Title</th>
+                <th>Type</th>
+                <th>Location</th>
+                <th>Posted By</th>
+                <th>Status</th>
+                <th>Date</th>
+                <th>Actions</th>
+            </tr>
+            <?php foreach ($listings as $l): ?>
+            <tr>
+                <td><?= $l['id'] ?></td>
+                <td><?= htmlspecialchars($l['title']) ?></td>
+                <td><?= $l['type'] === 'Lost' ? '🔍 Lost' : '📦 Found' ?></td>
+                <td><?= htmlspecialchars($l['location']) ?></td>
+                <td><?= htmlspecialchars($l['username'] ?? '—') ?></td>
+                <td><span class="badge <?= $l['status'] ?>"><?= $l['status'] ?></span></td>
+                <td><?= date('M d, Y', strtotime($l['created_at'])) ?></td>
+                <td>
+                    <a href="edit_listing.php?id=<?= $l['id'] ?>" class="action-btn edit-btn">✏️ Edit</a>
+                    <a href="delete_listing.php?id=<?= $l['id'] ?>" class="action-btn delete-btn" onclick="return confirm('Delete this listing?')">🗑️ Delete</a>
+                </td>
+            </tr>
+            <?php endforeach; ?>
+        </table>
+    </div>
+</div>
 
 </body>
 </html>
